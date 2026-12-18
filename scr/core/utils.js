@@ -58,6 +58,24 @@ function mostrarToast(mensagem, tipo = 'info', duracao = 4500) {
 }
 
 // ====================================================================
+// CHAVE/VALOR (localStorage) — usado pelo estado de sessão do usuário
+// ====================================================================
+function lerJson(chave, padrao = null) {
+  try {
+    const bruto = localStorage.getItem(chave);
+    return bruto ? JSON.parse(bruto) : padrao;
+  } catch {
+    return padrao;
+  }
+}
+
+function gravarJson(chave, valor) {
+  try {
+    localStorage.setItem(chave, JSON.stringify(valor));
+  } catch (e) { /* armazenamento indisponível - ignora */ }
+}
+
+// ====================================================================
 // HASH - Criptografia de senha
 // ====================================================================
 async function hashPassword(password, salt) {
@@ -170,6 +188,8 @@ function formatarHora(hora) {
 
 // Exportar para escopo global
 window.getEl = getEl;
+window.lerJson = lerJson;
+window.gravarJson = gravarJson;
 window.formatarData = formatarData;
 window.formatarHora = formatarHora;
 window.ModalController = ModalController;

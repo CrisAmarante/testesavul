@@ -3,7 +3,13 @@
  * Gerencia inspetores, terminais e logs
  */
 
-let INSPETORES = {};
+// ====================================================================
+// INSPETORES (dados de login/roles)
+// ====================================================================
+// A coleção é mutável (é substituída por refresh/snapshot), mas o objeto
+// exportado mantém a mesma referência; consumidores devem ler via getters.
+const _estado = { inspetores: {} };
+
 let refreshPromise = null;
 let terminaisCache = [];
 let terminaisTimestamp = 0;
@@ -11,6 +17,7 @@ const TERMINAIS_CACHE_DURACAO = 30 * 60 * 1000; // 30 minutos
 let terminaisPromise = null;
 let todosTerminaisCache = [];
 let todosTerminaisPromise = null;
+const TERMINAIS_PADRAO = ['Terminal A', 'Terminal B', 'Terminal C', 'Terminal D'];
 
 // ====================================================================
 // UTILITÁRIO JSONP COM PARTIDA ADIADA E TIMEOUT
@@ -101,6 +108,16 @@ async function registrarLog(nomeApelido) {
 // ====================================================================
 // CARREGAR INSPETORES
 // ====================================================================
+/** Getter canônico da coleção de inspetores (use em vez da antiga global). */
+function getInspetores() {
+  return _estado.inspetores;
+}
+
+/** Busca o registro de um inspetor pelo apelido. */
+function getInspetor(apelido) {
+  return _estado.inspetores[apelido] || null;
+}
+
 function processarDadosPlanilha(dados) {
   if (Array.isArray(dados)) {
     const novoObjeto = {};
@@ -113,9 +130,9 @@ function processarDadosPlanilha(dados) {
         };
       }
     });
-    INSPETORES = novoObjeto;
+    _estado.inspetores = novoObjeto;
   } else { 
-    INSPETORES = dados || {}; 
+    _estado.inspetores = dados || {}; 
   }
 }
 
@@ -127,12 +144,25 @@ function salvarSnapshotInspetores() {
   try {
     // Não persiste hashes de senha em texto claro no dispositivo
     const snapshot = {};
-    for (const chave in INSPETORES) {
-      const u = INSPETORES[chave];
+    for (const chave in _estado.inspetores) {
+      const u = _estado.inspetores[chave];
       snapshot[chave] = { nome: u.nome, funcao: u.funcao };
     }
     localStorage.setItem(INSPETORES_CACHE_KEY, JSON.stringify(snapshot));
   } catch (e) { /* armazenamento indisponível - ignora */ }
+}
+
+/**
+ * Restaura o snapshot local dos inspetores para renderização imediata.
+ * Deve ser chamado antes de checkLoginStatus(); a revalidação com o
+ * servidor acontece depois, sem bloquear a tela.
+ */
+function restaurarSnapshotInspetores() {
+  try {
+    const snapshot = localStorage.getItem(INSPETORES_CACHE_KEY);
+    if (snapshot) _estado.inspetores = JSON.parse(snapshot);
+  } catch (e) { /* ignora cache corrompido */ }
+  return _estado.inspetores;
 }
 
 async function refreshInspetores() {
@@ -182,7 +212,7 @@ function carregarTerminais(forceRefresh = false) {
       },
       onError: function () {
         terminaisPromise = null;
-        terminaisCache = ['Terminal A', 'Terminal B', 'Terminal C', 'Terminal D'];
+        terminaisCache = TERMINAIS_PADRAO.slice();
         terminaisTimestamp = Date.now();
         resolve(terminaisCache);
       }
@@ -192,22 +222,34 @@ function carregarTerminais(forceRefresh = false) {
   return terminaisPromise;
 }
 
+/**
+ * Preenche um <select> com as opções de uma lista, preservando a seleção
+ * atual quando ela ainda existe na nova lista. Utilitário compartilhado
+ * pelos selects de terminal e de local.
+ */
+function popularSelect(select, opcoes, placeholder = 'Selecione...') {
+  if (!select) return;
+  const valorAtual = select.value;
+  select.innerHTML = '';
+  const optPlaceholder = document.createElement('option');
+  optPlaceholder.value = '';
+  optPlaceholder.textContent = placeholder;
+  select.appendChild(optPlaceholder);
+  opcoes.forEach((valor) => {
+    const opt = document.createElement('option');
+    opt.value = valor;
+    opt.textContent = valor;
+    select.appendChild(opt);
+  });
+  if (valorAtual && opcoes.includes(valorAtual)) select.value = valorAtual;
+}
+
 function preencherSelectTerminais() {
   const selects = [getEl('terminal'), getEl('tacografo-terminal')].filter(Boolean);
   if (!selects.length) return;
-  
+
   carregarTerminais().then(terminais => {
-    selects.forEach(select => {
-      const valorAtual = select.value;
-      select.innerHTML = '<option value="">Selecione...</option>';
-      terminais.forEach(t => { 
-        const opt = document.createElement('option'); 
-        opt.value = t; 
-        opt.textContent = t; 
-        select.appendChild(opt); 
-      });
-      if (valorAtual && terminais.includes(valorAtual)) select.value = valorAtual;
-    });
+    selects.forEach(select => popularSelect(select, terminais));
   });
 }
 
@@ -231,7 +273,7 @@ function carregarTodosTerminais(forceRefresh = false) {
       },
       onError: function () {
         todosTerminaisPromise = null;
-        todosTerminaisCache = ['Terminal A', 'Terminal B', 'Terminal C', 'Terminal D'];
+        todosTerminaisCache = TERMINAIS_PADRAO.slice();
         resolve(todosTerminaisCache);
       }
     });
@@ -243,27 +285,27 @@ function carregarTodosTerminais(forceRefresh = false) {
 function preencherSelectLocal() {
   const select = getEl('envio-local');
   if (!select) return;
-  
-  carregarTodosTerminais().then(terminais => {
-    const valorAtual = select.value;
-    select.innerHTML = '<option value="">Selecione...</option>';
-    terminais.forEach(t => { 
-      const opt = document.createElement('option'); 
-      opt.value = t; 
-      opt.textContent = t; 
-      select.appendChild(opt); 
-    });
-    if (valorAtual && terminais.includes(valorAtual)) select.value = valorAtual;
-  });
+
+  carregarTodosTerminais().then(terminais => popularSelect(select, terminais));
 }
 
-// Exportar para escopo global
-window.INSPETORES = INSPETORES;
+// Exportar para escopo global (a página carrega os scripts como clássicos)
+window.getInspetores = getInspetores;
+window.getInspetor = getInspetor;
+window.restaurarSnapshotInspetores = restaurarSnapshotInspetores;
 window.refreshInspetores = refreshInspetores;
 window.carregarTerminais = carregarTerminais;
 window.preencherSelectTerminais = preencherSelectTerminais;
 window.carregarTodosTerminais = carregarTodosTerminais;
 window.preencherSelectLocal = preencherSelectLocal;
+window.popularSelect = popularSelect;
 window.registrarLog = registrarLog;
 window.criarRequestJSONP = criarRequestJSONP;
 window.JSONP_TIMEOUT_PADRAO = JSONP_TIMEOUT_PADRAO;
+
+// Legado: `window.INSPETORES` era uma referência direta que quebrava quando a
+// coleção era substituída. Mantido por compatividade via getter dinâmico.
+Object.defineProperty(window, 'INSPETORES', {
+  get: getInspetores,
+  configurable: true,
+});

@@ -6,6 +6,11 @@
 // ====================================================================
 // CONSULTAS DE ENVIOS - COM ENVIO DO PAPEL AO BACKEND
 // ====================================================================
+/** Papel do usuário logado (com fallback para o localStorage). */
+function getRoleUsuario() {
+  return window.currentUserRole || localStorage.getItem('inspectorRole') || '';
+}
+
 function consultarEnvios() {
   consultarEnviosComFiltro(null, null, null, null, null);
 }
@@ -20,7 +25,7 @@ function consultarEnviosComFiltro(dataInicio, dataFim, motivo, carro, fiscalFilt
   if (fiscalFiltro) params.append('fiscalFiltro', fiscalFiltro);
   
   // Obtém papel e apelido do usuário logado
-  const role = window.currentUserRole || localStorage.getItem('inspectorRole') || '';
+  const role = getRoleUsuario();
   const apelido = localStorage.getItem('inspectorApelido') || localStorage.getItem('inspectorName') || '';
   
   // Envia o papel e o apelido para o backend aplicar as regras de permissão
@@ -56,37 +61,21 @@ function _executarConsultaEnvios(params) {
 }
 
 function tentarJSONP(params, resolve, reject) {
-  const callbackName = 'mostrarListaEnvios_' + Date.now() + '_' + Math.random().toString(36).substr(2, 8);
-  let timeoutId = setTimeout(() => {
-    if (window[callbackName]) {
-      delete window[callbackName];
-      reject(new Error('Timeout'));
-      alert('Tempo esgotado. Tente novamente.');
+  // Reaproveita o utilitário JSONP central da API (partida adiada + timeout),
+  // que substitui o código manual com alert() bloqueante daqui removido.
+  criarRequestJSONP(URL_PLANILHA, params, {
+    callbackPrefix: 'tentarJSONP',
+    timeout: 15000,
+    onSuccess: function (dados) {
+      console.log('✅ Dados recebidos via JSONP:', dados);
+      mostrarListaEnvios(dados);
+      resolve();
+    },
+    onError: function (motivo) {
+      reject(new Error('Falha JSONP: ' + motivo));
+      mostrarToast('Erro ao consultar envios. Verifique sua internet.', 'erro');
     }
-  }, 15000);
-
-  window[callbackName] = function(dados) {
-    clearTimeout(timeoutId);
-    console.log('✅ Dados recebidos via JSONP:', dados);
-    mostrarListaEnvios(dados);
-    delete window[callbackName];
-    resolve();
-  };
-
-  const paramsCopy = new URLSearchParams(params);
-  paramsCopy.append('callback', callbackName);
-  const url = `${URL_PLANILHA}?${paramsCopy.toString()}`;
-  console.log('📂 Consultando URL (JSONP):', url);
-
-  const script = document.createElement('script');
-  script.src = url;
-  script.onerror = (err) => {
-    clearTimeout(timeoutId);
-    delete window[callbackName];
-    reject(new Error('Falha JSONP'));
-    alert('Erro ao consultar envios. Verifique sua internet.');
-  };
-  document.body.appendChild(script);
+  });
 }
 
 function mostrarListaEnvios(dados) {
@@ -119,7 +108,7 @@ function mostrarListaEnvios(dados) {
     
 
     // FILTRO PARA SAF/ENCARREGADO: Adiciona notificações apenas para envios destinados a eles
-    const role = window.currentUserRole || localStorage.getItem('inspectorRole') || '';
+    const role = getRoleUsuario();
     const perfisFiltramNotificacoes = ['SAF', 'ENCARREGADO'];
     
     if (perfisFiltramNotificacoes.includes(role)) {
@@ -807,7 +796,7 @@ function atualizarPainelNotificacoes() {
   contador.textContent = naoLidasCount;
   
   // Mostra/esconde painel baseado no perfil e se há notificações
-  const role = window.currentUserRole || localStorage.getItem('inspectorRole') || '';
+  const role = getRoleUsuario();
   const perfisComPainel = ['SAF', 'ENCARREGADO'];
   
   if (perfisComPainel.includes(role) && naoLidasCount > 0) {
@@ -874,7 +863,7 @@ function consultarEnviosPorId(id) {
  * Verifica e atualiza notificações ao carregar a página
  */
 function verificarNotificacoesAoIniciar() {
-  const role = window.currentUserRole || localStorage.getItem('inspectorRole') || '';
+  const role = getRoleUsuario();
   const perfisComPainel = ['SAF', 'ENCARREGADO'];
   
   if (perfisComPainel.includes(role)) {

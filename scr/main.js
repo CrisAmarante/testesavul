@@ -192,10 +192,7 @@ async function inicializar() {
   aplicarBloqueioDeDatas();
 
   // Renderização imediata usando o último snapshot conhecido dos inspetores
-  try {
-    const snapshot = localStorage.getItem('inspetoresCache');
-    if (snapshot) INSPETORES = JSON.parse(snapshot);
-  } catch (e) { /* ignora cache corrompido */ }
+  restaurarSnapshotInspetores();
   checkLoginStatus();
 
   // Revalidação com o servidor SEM bloquear a exibição da tela

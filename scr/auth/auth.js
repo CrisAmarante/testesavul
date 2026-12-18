@@ -7,10 +7,29 @@
 // VARIÁVEIS DE AUTENTICAÇÃO E PERMISSÕES
 // ====================================================================
 const ROLES_ALLOWED_INSPECTION = ['INSPETOR', 'ENCARREGADO', 'ADMIN', 'GERENTE', 'FISCAL', 'PLANTONISTA'];
+
+// Perfis permitidos a criar inspeções/tacógrafos
+const ROLES_CRIACAO = ['FISCAL', 'INSPETOR', 'ADMIN'];
+
+// Chaves de sessão no localStorage (centralizadas para evitar repetição)
+const SESSAO_CHAVES = ['inspectorLoggedIn', 'inspectorName', 'inspectorApelido', 'inspectorRole'];
+
+// Estado da sessão: objeto com a mesma referência exportada em
+// window.currentUserRole / window.canCreateInspection, para que os módulos
+// que leem essas globais sempre vejam os valores atualizados.
+const _sessao = { role: '', podeCriarInspecion: false };
 let currentUserRole = '';
 let canCreateInspection = false;
 let inactivityTimer = null;
 let INACTIVITY_TIMEOUT = 20 * 60 * 1000; // 20 minutos padrão (pode ser atualizado pelo admin)
+
+function getRoleAtual() {
+  return _sessao.role || localStorage.getItem('inspectorRole') || '';
+}
+
+function limparSessaoLocal() {
+  SESSAO_CHAVES.forEach(chave => localStorage.removeItem(chave));
+}
 
 // ====================================================================
 // CARREGAR TIMEOUT DO BACKEND
@@ -53,9 +72,10 @@ async function checkLoginStatus() {
   if (logado === 'true' && nome && apelido) {
     let role = roleSalva;
     
-    // Atualiza papel se necessário
-    if (INSPETORES[apelido]) {
-      const roleFromServer = INSPETORES[apelido].funcao;
+    // Atualiza papel se necessário (fonte: coleção gerenciada pela API)
+    const inspetor = typeof getInspetor === 'function' ? getInspetor(apelido) : null;
+    if (inspetor) {
+      const roleFromServer = inspetor.funcao;
       if (roleFromServer !== role) {
         role = roleFromServer;
         localStorage.setItem('inspectorRole', role);
@@ -69,14 +89,16 @@ async function checkLoginStatus() {
     
     currentUserRole = role;
     // Regra de criação: FISCAL, INSPETOR e ADMIN podem criar inspeções e tacógrafos
-    canCreateInspection = (role === 'FISCAL' || role === 'INSPETOR' || role === 'ADMIN');
+    canCreateInspection = ROLES_CRIACAO.includes(role);
+
+    // Sincroniza o estado compartilhado (window.currentUserRole/canCreate...)
+    _sessao.role = currentUserRole;
+    _sessao.podeCriarInspecion = canCreateInspection;
     
     // Mostra/oculta cards especiais
-    if (btnInspecao && role !== 'MONITOR') btnInspecao.style.display = 'flex';
-    else if (btnInspecao) btnInspecao.style.display = 'none';
-    
-    if (btnEnvio && role !== 'MONITOR') btnEnvio.style.display = 'flex';
-    else if (btnEnvio) btnEnvio.style.display = 'none';
+    const exibirCards = role !== 'MONITOR';
+    if (btnInspecao) btnInspecao.style.display = exibirCards ? 'flex' : 'none';
+    if (btnEnvio) btnEnvio.style.display = exibirCards ? 'flex' : 'none';
     
     // Mostra botão do Painel Admin apenas para ADMIN
     const btnAdmin = getEl('btn-painel-admin');
@@ -110,10 +132,7 @@ async function checkLoginStatus() {
     if (logoutBtn) logoutBtn.innerHTML = `Sair<small>${apelido}</small>`;
     
   } else {
-    localStorage.removeItem('inspectorLoggedIn');
-    localStorage.removeItem('inspectorName');
-    localStorage.removeItem('inspectorApelido');
-    localStorage.removeItem('inspectorRole');
+    limparSessaoLocal();
     main.style.display = 'flex';
     insp.style.display = 'none';
   }
@@ -192,10 +211,14 @@ function logoutInspector() {
   document.removeEventListener('mousemove', resetInactivityTimer);
   document.removeEventListener('scroll', resetInactivityTimer);
   
-  localStorage.removeItem('inspectorLoggedIn');
-  localStorage.removeItem('inspectorName');
-  localStorage.removeItem('inspectorApelido');
-  localStorage.removeItem('inspectorRole');
+  limparSessaoLocal();
+
+  // Limpa o estado compartilhado antes de reavaliar a tela
+  currentUserRole = '';
+  canCreateInspection = false;
+  _sessao.role = '';
+  _sessao.podeCriarInspecion = false;
+
   checkLoginStatus();
 }
 
@@ -315,9 +338,19 @@ function ajustarCardsPorPerfil(role) {
   }
 }
 
-// Exportar para escopo global
-window.currentUserRole = currentUserRole;
-window.canCreateInspection = canCreateInspection;
+// Exportar para escopo global.
+// currentUserRole/canCreateInspection são expostos via getters no objeto de
+// estado compartilhado: assim os consumidores (admin, envio, inspecao) sempre
+// leem o valor atualizado — antes a cópia congelada da string era exportada.
+Object.defineProperty(window, 'currentUserRole', {
+  get: () => _sessao.role,
+  configurable: true,
+});
+Object.defineProperty(window, 'canCreateInspection', {
+  get: () => _sessao.podeCriarInspecion,
+  configurable: true,
+});
+window.getRoleAtual = getRoleAtual;
 window.checkLoginStatus = checkLoginStatus;
 window.login = login;
 window.logoutInspector = logoutInspector;
