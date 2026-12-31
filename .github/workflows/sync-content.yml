@@ -1,0 +1,23 @@
+name: sync-content-from-linkrelavul
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Copy linkrelavul content and push
+        run: |
+          set -euo pipefail
+          curl -fsSL "https://codeload.github.com/CrisAmarante/linkrelavul/tar.gz/9f99c918c8f1ec777b66c076e17636b7d2f9e311" -o /tmp/src.tar.gz
+          mkdir -p /tmp/src
+          tar -xzf /tmp/src.tar.gz -C /tmp/src --strip-components=1
+          find . -mindepth 1 -maxdepth 1 ! -name '.git' -exec rm -rf {} +
+          cp -a /tmp/src/. .
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "Clone conteúdo de CrisAmarante/linkrelavul (9f99c91)"
+          git push origin HEAD:main
